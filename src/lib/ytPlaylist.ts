@@ -36,7 +36,7 @@ export async function readPlaylist(id: string): Promise<{ videos: PlaylistVideo[
   const res = await fetch(`https://www.youtube.com/playlist?list=${id}&hl=en`, { headers, cache: "no-store" });
   if (!res.ok) return { videos: [], error: `YouTube answered ${res.status}.` };
   const html = await res.text();
-  const m = html.match(/var ytInitialData\s*=\s*(\{.*?\});<\/script>/s);
+  const m = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
   if (!m) return { videos: [], error: "Could not read the playlist page. Is it Unlisted or Public (not Private)?" };
   let data: any;
   try { data = JSON.parse(m[1]); } catch { return { videos: [], error: "Could not read the playlist data." }; }
