@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { LightButton, LightCard, LightField, LightSectionHeader, LightSeamDivider } from "@/components/ui/light";
 import { galleryUrl, videoThumb, type GalleryItem } from "@/lib/gallery";
-import { addGalleryPhotos, addGalleryVideo, bulkGallery, updateGalleryItem } from "./actions";
+import { addGalleryPhotos, addGalleryVideo, bulkGallery, updateGalleryItem, previewPlaylist, importPlaylistVideos } from "./actions";
 
 // Resize in the browser so the website stays fast: full photo max 1600px, grid preview max 640px.
 async function toJpeg(file: File, maxSide: number, quality: number) {
@@ -95,6 +95,9 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
   const [msg, setMsg] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [videoTitle, setVideoTitle] = useState("");
+  const [plUrl, setPlUrl] = useState("");
+  const [plFresh, setPlFresh] = useState<{ id: string; title: string }[] | null>(null);
+  const [plTotal, setPlTotal] = useState(0);
   const [filter, setFilter] = useState("All");
   const [limit, setLimit] = useState(PAGE);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -179,6 +182,32 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
     if (created.length) setItems((prev) => [...created, ...prev]);
     if (fileRef.current) fileRef.current.value = "";
     router.refresh();
+  }
+
+  async function readPl() {
+    setBusy(true);
+    setMsg("");
+    setPlFresh(null);
+    const res: any = await previewPlaylist(plUrl);
+    setBusy(false);
+    if (res.error) { setMsg(res.error); return; }
+    setPlTotal(res.total);
+    setPlFresh(res.fresh);
+  }
+
+  async function importPl() {
+    if (!plFresh?.length) return;
+    setBusy(true);
+    setMsg("");
+    const res: any = await importPlaylistVideos(plFresh);
+    setBusy(false);
+    if (res.error) { setMsg(res.error); return; }
+    setMsg(`Added ${res.added} videos.`);
+    setPlFresh(null);
+    setPlUrl("");
+    router.refresh();
+    const { data } = await (supabase as any).from("gallery_items").select("*").order("created_at", { ascending: false });
+    if (data) setItems(data);
   }
 
   async function handleVideo() {
@@ -289,6 +318,25 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
                 </div>
               </div>
             )}
+          </LightCard>
+
+          <LightCard className="p-5 mb-5">
+            <div className="text-xs font-bold uppercase tracking-wide mb-3 text-slateText">Import a YouTube playlist</div>
+            <LightField label="Playlist link">
+              <input value={plUrl} placeholder="https://www.youtube.com/playlist?list=..." onChange={(e: any) => { setPlUrl(e.target.value); setPlFresh(null); }} />
+            </LightField>
+            <div className="text-xs text-slateText mb-3">Adds every video in the playlist that is not on the site yet, with its YouTube title. Unlisted playlists work.</div>
+            {plFresh && (
+              <div className="text-sm mb-3">
+                Found {plTotal} videos in the playlist, {plFresh.length} not on the site yet.
+              </div>
+            )}
+            <div className="flex gap-2">
+              <LightButton onClick={readPl} disabled={busy || !plUrl.trim()}>Read playlist</LightButton>
+              {plFresh && plFresh.length > 0 && (
+                <LightButton variant="primary" onClick={importPl} disabled={busy}>Add {plFresh.length} videos</LightButton>
+              )}
+            </div>
           </LightCard>
 
           <LightCard className="p-5 mb-5">

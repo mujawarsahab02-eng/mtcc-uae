@@ -102,3 +102,43 @@ export async function bulkGallery(ids: string[], op: "hide" | "show" | "delete" 
   refresh();
   return { ok: true };
 }
+
+// Read a YouTube playlist and say which videos are not on the site yet.
+export async function previewPlaylist(url: string): Promise<any> {
+  const denied = await guard();
+  if (denied) return { error: denied };
+  const { playlistId, readPlaylist } = await import("@/lib/ytPlaylist");
+  const id = playlistId(url);
+  if (!id) return { error: "Paste the full playlist link (it contains list=...)." };
+  const { videos, error } = await readPlaylist(id);
+  if (error) return { error };
+  if (!videos.length) return { error: "No videos found in that playlist." };
+  const supabase: any = createClient();
+  const { data } = await supabase.from("gallery_items").select("video_id").eq("kind", "video");
+  const have = new Set((data ?? []).map((r: any) => r.video_id));
+  const fresh = videos.filter((v) => !have.has(v.id));
+  return { ok: true, total: videos.length, fresh };
+}
+
+export async function importPlaylistVideos(videos: { id: string; title: string }[]): Promise<any> {
+  const denied = await guard();
+  if (denied) return { error: denied };
+  const supabase: any = createClient();
+  const clean = videos.filter((v) => /^[A-Za-z0-9_-]{11}$/.test(v.id));
+  const t0 = Date.now();
+  for (let i = 0; i < clean.length; i += 50) {
+    const rows = clean.slice(i, i + 50).map((v, j) => ({
+      kind: "video",
+      category: "Videos",
+      title: v.title || null,
+      video_url: `https://youtu.be/${v.id}`,
+      video_id: v.id,
+      featured: false,
+      created_at: new Date(t0 + (i + j) * 1000).toISOString(),
+    }));
+    const { error } = await supabase.from("gallery_items").insert(rows);
+    if (error) return { error: error.message };
+  }
+  refresh();
+  return { ok: true, added: clean.length };
+}
