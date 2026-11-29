@@ -6,6 +6,8 @@ import { galleryUrl, videoThumb, type GalleryItem } from "@/lib/gallery";
 const WA = "https://wa.me/971555585757?text=" + encodeURIComponent("Hi MTCC U.A.E., I would like to partner with you for Season 2.");
 const PAGE = 24;
 
+const isVertical = (i: GalleryItem) => i.kind === "video" && (i.height ?? 0) > (i.width ?? 0);
+
 export default function GalleryClient({ items, partners }: { items: GalleryItem[]; partners: { name: string; logo: string }[] }) {
   const [tab, setTab] = useState("All");
   const [limit, setLimit] = useState(PAGE);
@@ -85,14 +87,21 @@ export default function GalleryClient({ items, partners }: { items: GalleryItem[
           <div style={{ columnWidth: 240, columnGap: 12 }}>
             {shown.map((i, idx) => (
               <button key={i.id} type="button" onClick={() => setOpen(idx)} className="relative block w-full mb-3 rounded-xl overflow-hidden bg-black/5 group" style={{ breakInside: "avoid" }}>
-                <img
-                  src={i.kind === "video" ? videoThumb(i) : galleryUrl(i.thumb_path)}
-                  alt={i.title ?? "MTCC Season 1"}
-                  loading="lazy"
-                  width={i.width ?? undefined}
-                  height={i.height ?? undefined}
-                  className="w-full h-auto block transition-transform duration-300 group-hover:scale-105"
-                />
+                {i.kind === "video" ? (
+                  <div className="w-full overflow-hidden bg-black" style={{ aspectRatio: isVertical(i) ? "9 / 16" : "16 / 9" }}>
+                    <img src={videoThumb(i)} alt={i.title ?? "MTCC Season 1"} loading="lazy"
+                      className="w-full h-full object-cover block transition-transform duration-300 group-hover:scale-105" />
+                  </div>
+                ) : (
+                  <img
+                    src={galleryUrl(i.thumb_path)}
+                    alt={i.title ?? "MTCC Season 1"}
+                    loading="lazy"
+                    width={i.width ?? undefined}
+                    height={i.height ?? undefined}
+                    className="w-full h-auto block transition-transform duration-300 group-hover:scale-105"
+                  />
+                )}
                 {i.kind === "video" && (
                   <span className="absolute inset-0 flex items-center justify-center">
                     <span className="w-14 h-14 rounded-full bg-black/60 text-white flex items-center justify-center text-xl">▶</span>
@@ -155,7 +164,7 @@ export default function GalleryClient({ items, partners }: { items: GalleryItem[
             <button type="button" onClick={() => step(-1)} className="absolute left-2 z-10 w-10 h-10 rounded-full bg-black/50 text-white text-xl" aria-label="Previous">‹</button>
             {cur.kind === "video" && cur.video_id ? (
               <iframe
-                className="w-full max-w-4xl aspect-video rounded-lg"
+                className={isVertical(cur) ? "h-full max-h-[78vh] aspect-[9/16] max-w-full rounded-lg" : "w-full max-w-4xl aspect-video rounded-lg"}
                 src={`https://www.youtube-nocookie.com/embed/${cur.video_id}?autoplay=1&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3`}
                 allow="autoplay; encrypted-media; picture-in-picture"
                 allowFullScreen

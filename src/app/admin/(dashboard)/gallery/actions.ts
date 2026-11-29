@@ -142,3 +142,48 @@ export async function importPlaylistVideos(videos: { id: string; title: string }
   refresh();
   return { ok: true, added: clean.length };
 }
+
+// Vertical videos are stored as 9x16, horizontal as 16x9 (the width/height columns).
+export async function setVideoShape(ids: string[], shape: "vertical" | "horizontal"): Promise<any> {
+  const denied = await guard();
+  if (denied) return { error: denied };
+  if (!ids.length) return { ok: true };
+  const supabase: any = createClient();
+  const dims = shape === "vertical" ? { width: 9, height: 16 } : { width: 16, height: 9 };
+  const { error } = await supabase.from("gallery_items").update(dims).in("id", ids).eq("kind", "video");
+  if (error) return { error: error.message };
+  refresh();
+  return { ok: true };
+}
+
+// Asks YouTube for each video's shape (its embed size is taller than wide for vertical videos).
+export async function detectVideoShapes(ids: string[]): Promise<any> {
+  const denied = await guard();
+  if (denied) return { error: denied };
+  const supabase: any = createClient();
+  const { data } = await supabase.from("gallery_items").select("id, video_id").in("id", ids.slice(0, 60)).eq("kind", "video");
+  const rows: { id: string; video_id: string | null }[] = data ?? [];
+  const found: { id: string; shape: "vertical" | "horizontal" }[] = [];
+  let failed = 0;
+  let next = 0;
+  async function worker() {
+    while (next < rows.length) {
+      const r = rows[next++];
+      if (!r.video_id) { failed++; continue; }
+      try {
+        const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://youtu.be/${r.video_id}`)}&format=json`, { cache: "no-store" });
+        if (!res.ok) { failed++; continue; }
+        const j: any = await res.json();
+        if (j.width && j.height) found.push({ id: r.id, shape: j.height > j.width ? "vertical" : "horizontal" });
+        else failed++;
+      } catch { failed++; }
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  const v = found.filter((f) => f.shape === "vertical").map((f) => f.id);
+  const h = found.filter((f) => f.shape === "horizontal").map((f) => f.id);
+  if (v.length) await supabase.from("gallery_items").update({ width: 9, height: 16 }).in("id", v);
+  if (h.length) await supabase.from("gallery_items").update({ width: 16, height: 9 }).in("id", h);
+  refresh();
+  return { ok: true, vertical: v.length, horizontal: h.length, failed };
+}

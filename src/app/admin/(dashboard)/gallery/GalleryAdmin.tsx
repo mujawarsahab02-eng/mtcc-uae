@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { LightButton, LightCard, LightField, LightSectionHeader, LightSeamDivider } from "@/components/ui/light";
 import { galleryUrl, videoThumb, type GalleryItem } from "@/lib/gallery";
-import { addGalleryPhotos, addGalleryVideo, bulkGallery, updateGalleryItem, previewPlaylist, importPlaylistVideos } from "./actions";
+import { addGalleryPhotos, addGalleryVideo, bulkGallery, updateGalleryItem, previewPlaylist, importPlaylistVideos, setVideoShape, detectVideoShapes } from "./actions";
 
 // Resize in the browser so the website stays fast: full photo max 1600px, grid preview max 640px.
 async function toJpeg(file: File, maxSide: number, quality: number) {
@@ -98,6 +98,7 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
   const [plUrl, setPlUrl] = useState("");
   const [plFresh, setPlFresh] = useState<{ id: string; title: string }[] | null>(null);
   const [plTotal, setPlTotal] = useState(0);
+  const detectAllRef = useRef<() => void>(() => {});
   const [filter, setFilter] = useState("All");
   const [limit, setLimit] = useState(PAGE);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -208,6 +209,35 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
     router.refresh();
     const { data } = await (supabase as any).from("gallery_items").select("*").order("created_at", { ascending: false });
     if (data) setItems(data);
+    detectAllRef.current();
+  }
+
+  async function detectAll() {
+    const ids = items.filter((i) => i.kind === "video").map((i) => i.id);
+    if (!ids.length) return;
+    setBusy(true);
+    let v = 0, h = 0, f = 0;
+    for (let k = 0; k < ids.length; k += 40) {
+      setMsg(`Checking video shapes ${Math.min(k + 40, ids.length)} of ${ids.length}...`);
+      const res: any = await detectVideoShapes(ids.slice(k, k + 40));
+      if (res.error) { setBusy(false); setMsg(res.error); return; }
+      v += res.vertical; h += res.horizontal; f += res.failed;
+    }
+    const { data } = await (supabase as any).from("gallery_items").select("*").order("created_at", { ascending: false });
+    if (data) setItems(data);
+    setBusy(false);
+    setMsg(`Done: ${v} vertical, ${h} horizontal${f ? `, ${f} could not be checked (set those by hand)` : ""}.`);
+    router.refresh();
+  }
+
+  detectAllRef.current = detectAll;
+
+  async function shape(ids: string[], s: "vertical" | "horizontal") {
+    const res: any = await setVideoShape(ids, s);
+    if (res.error) { setMsg(res.error); return; }
+    const d = s === "vertical" ? { width: 9, height: 16 } : { width: 16, height: 9 };
+    setItems((prev) => prev.map((i) => (ids.includes(i.id) && i.kind === "video" ? { ...i, ...d } : i)));
+    router.refresh();
   }
 
   async function handleVideo() {
@@ -352,7 +382,10 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
               </LightField>
             </div>
             <div className="text-xs text-slateText mb-3">Videos stay on YouTube or Instagram, so nothing heavy is stored on the website.</div>
-            <LightButton variant="primary" onClick={handleVideo} disabled={busy || !videoUrl.trim()}>Add video</LightButton>
+            <div className="flex gap-2 flex-wrap">
+              <LightButton variant="primary" onClick={handleVideo} disabled={busy || !videoUrl.trim()}>Add video</LightButton>
+              <LightButton variant="subtle" onClick={detectAll} disabled={busy}>Detect vertical / horizontal for all videos</LightButton>
+            </div>
           </LightCard>
         </>
       )}
@@ -376,6 +409,8 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
         {canManage && sel.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 mb-4 p-3 rounded-lg bg-black/5">
             <span className="text-xs font-bold text-navyText">{sel.size} selected</span>
+            <LightButton variant="subtle" size="sm" onClick={() => shape(Array.from(sel), "vertical")} disabled={busy}>Make vertical</LightButton>
+            <LightButton variant="subtle" size="sm" onClick={() => shape(Array.from(sel), "horizontal")} disabled={busy}>Make horizontal</LightButton>
             <LightButton variant="subtle" size="sm" onClick={() => bulk("hide")} disabled={busy}>Hide</LightButton>
             <LightButton variant="subtle" size="sm" onClick={() => bulk("show")} disabled={busy}>Show</LightButton>
             <LightButton variant="danger" size="sm" onClick={() => bulk("delete")} disabled={busy}>Delete</LightButton>
@@ -413,6 +448,11 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
                       </button>
                       <button type="button" onClick={() => patch(i, { hidden: !i.hidden })} className="text-slateText underline">{i.hidden ? "Show" : "Hide"}</button>
                     </div>
+                    {i.kind === "video" && (
+                      <button type="button" onClick={() => shape([i.id], (i.height ?? 0) > (i.width ?? 0) ? "horizontal" : "vertical")} className="text-[11px] text-slateText underline">
+                        {(i.height ?? 0) > (i.width ?? 0) ? "↕ Vertical (tap to switch)" : "↔ Horizontal (tap to switch)"}
+                      </button>
+                    )}
                   </>
                 ) : (
                   <div className="text-xs text-slateText">{i.title || (i.kind === "video" ? "Video" : "Photo")}</div>
