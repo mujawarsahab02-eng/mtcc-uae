@@ -187,3 +187,57 @@ export async function detectVideoShapes(ids: string[]): Promise<any> {
   refresh();
   return { ok: true, vertical: v.length, horizontal: h.length, failed };
 }
+
+// Paste many YouTube links (one per line). Titles and shapes are fetched from YouTube.
+export async function addVideosFromLinks(text: string): Promise<any> {
+  const denied = await guard();
+  if (denied) return { error: denied };
+  const ids: string[] = [];
+  const seenIds = new Set<string>();
+  for (const line of text.split(/\s+/)) {
+    const id = youtubeId(line.trim());
+    if (id && !seenIds.has(id)) { seenIds.add(id); ids.push(id); }
+  }
+  if (!ids.length) return { error: "No YouTube links found. Paste one link per line." };
+  if (ids.length > 150) return { error: "Please paste at most 150 links at a time." };
+  const supabase: any = createClient();
+  const { data } = await supabase.from("gallery_items").select("video_id").eq("kind", "video");
+  const have = new Set((data ?? []).map((r: any) => r.video_id));
+  const fresh = ids.filter((i) => !have.has(i));
+  const info: Record<string, { title: string; vertical: boolean } | null> = {};
+  let next = 0;
+  async function worker() {
+    while (next < fresh.length) {
+      const id = fresh[next++];
+      try {
+        const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://youtu.be/${id}`)}&format=json`, { cache: "no-store" });
+        if (!res.ok) { info[id] = null; continue; }
+        const j: any = await res.json();
+        info[id] = { title: String(j.title ?? "").trim(), vertical: (j.height ?? 0) > (j.width ?? 0) };
+      } catch { info[id] = null; }
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  const t0 = Date.now();
+  const rows = fresh.map((id, k) => {
+    const x = info[id];
+    return {
+      kind: "video",
+      category: "Videos",
+      title: x?.title || null,
+      video_url: `https://youtu.be/${id}`,
+      video_id: id,
+      width: x?.vertical ? 9 : 16,
+      height: x?.vertical ? 16 : 9,
+      featured: false,
+      created_at: new Date(t0 + k * 1000).toISOString(),
+    };
+  });
+  if (rows.length) {
+    const { error } = await supabase.from("gallery_items").insert(rows);
+    if (error) return { error: error.message };
+  }
+  refresh();
+  const noTitle = fresh.filter((id) => !info[id]).length;
+  return { ok: true, added: rows.length, already: ids.length - fresh.length, noTitle };
+}

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { LightButton, LightCard, LightField, LightSectionHeader, LightSeamDivider } from "@/components/ui/light";
 import { galleryUrl, videoThumb, type GalleryItem } from "@/lib/gallery";
-import { addGalleryPhotos, addGalleryVideo, bulkGallery, updateGalleryItem, previewPlaylist, importPlaylistVideos, setVideoShape, detectVideoShapes } from "./actions";
+import { addGalleryPhotos, addGalleryVideo, bulkGallery, updateGalleryItem, previewPlaylist, importPlaylistVideos, setVideoShape, detectVideoShapes, addVideosFromLinks } from "./actions";
 
 // Resize in the browser so the website stays fast: full photo max 1600px, grid preview max 640px.
 async function toJpeg(file: File, maxSide: number, quality: number) {
@@ -98,6 +98,7 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
   const [plUrl, setPlUrl] = useState("");
   const [plFresh, setPlFresh] = useState<{ id: string; title: string }[] | null>(null);
   const [plTotal, setPlTotal] = useState(0);
+  const [linksText, setLinksText] = useState("");
   const detectAllRef = useRef<() => void>(() => {});
   const [filter, setFilter] = useState("All");
   const [limit, setLimit] = useState(PAGE);
@@ -240,6 +241,19 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
     router.refresh();
   }
 
+  async function addLinks() {
+    setBusy(true);
+    setMsg("Adding videos, this can take a minute...");
+    const res: any = await addVideosFromLinks(linksText);
+    setBusy(false);
+    if (res.error) { setMsg(res.error); return; }
+    setMsg(`Added ${res.added} videos${res.already ? `, ${res.already} were already on the site` : ""}${res.noTitle ? `, ${res.noTitle} had no title (private or not found)` : ""}.`);
+    setLinksText("");
+    router.refresh();
+    const { data } = await (supabase as any).from("gallery_items").select("*").order("created_at", { ascending: false });
+    if (data) setItems(data);
+  }
+
   async function handleVideo() {
     setBusy(true);
     setMsg("");
@@ -367,6 +381,15 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
                 <LightButton variant="primary" onClick={importPl} disabled={busy}>Add {plFresh.length} videos</LightButton>
               )}
             </div>
+          </LightCard>
+
+          <LightCard className="p-5 mb-5">
+            <div className="text-xs font-bold uppercase tracking-wide mb-3 text-slateText">Paste many video links</div>
+            <textarea value={linksText} onChange={(e: any) => setLinksText(e.target.value)} rows={5}
+              placeholder={"https://youtu.be/abc...\nhttps://youtu.be/def...\n(one link per line)"}
+              className="w-full text-sm mb-2" />
+            <div className="text-xs text-slateText mb-3">Titles and vertical / horizontal shape are filled in automatically. Videos already on the site are skipped.</div>
+            <LightButton variant="primary" onClick={addLinks} disabled={busy || !linksText.trim()}>Add all links</LightButton>
           </LightCard>
 
           <LightCard className="p-5 mb-5">
