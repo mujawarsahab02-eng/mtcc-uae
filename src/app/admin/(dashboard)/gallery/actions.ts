@@ -18,6 +18,10 @@ function refresh() {
   revalidatePath("/");
 }
 
+// Camera file names (C0189, IMG_1234, MVI_0042, DSC01234, VID_2026...) make poor captions.
+const isCameraName = (t: string) => /^(?:[A-Z]{1,4}[_-]?\d{3,}|\d{3,}|(?:PXL|VID|MOV|IMG|MVI|DSC|GOPR)[_-]?\w*)(?:\.\w{2,4})?$/i.test(t.trim());
+const niceTitle = (t?: string | null) => (t && !isCameraName(t) ? t.trim() : null);
+
 const cleanCategory = (c: string) => ((GALLERY_CATEGORIES as readonly string[]).includes(c) ? c : "Other");
 
 export async function addGalleryPhotos(
@@ -130,7 +134,7 @@ export async function importPlaylistVideos(videos: { id: string; title: string }
     const rows = clean.slice(i, i + 50).map((v, j) => ({
       kind: "video",
       category: "Videos",
-      title: v.title || null,
+      title: niceTitle(v.title),
       video_url: `https://youtu.be/${v.id}`,
       video_id: v.id,
       featured: false,
@@ -224,7 +228,7 @@ export async function addVideosFromLinks(text: string): Promise<any> {
     return {
       kind: "video",
       category: "Videos",
-      title: x?.title || null,
+      title: niceTitle(x?.title),
       video_url: `https://youtu.be/${id}`,
       video_id: id,
       width: x?.vertical ? 9 : 16,
