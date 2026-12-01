@@ -245,3 +245,34 @@ export async function addVideosFromLinks(text: string): Promise<any> {
   const noTitle = fresh.filter((id) => !info[id]).length;
   return { ok: true, added: rows.length, already: ids.length - fresh.length, noTitle };
 }
+
+// Checks hidden videos with YouTube. Every video that now plays is shown, with its shape and title filled in.
+export async function showPlayableVideos(ids: string[]): Promise<any> {
+  const denied = await guard();
+  if (denied) return { error: denied };
+  const supabase: any = createClient();
+  const { data } = await supabase.from("gallery_items").select("id, video_id, title").in("id", ids.slice(0, 40)).eq("kind", "video").eq("hidden", true);
+  const rows: { id: string; video_id: string | null; title: string | null }[] = data ?? [];
+  let shown = 0;
+  let waiting = 0;
+  let next = 0;
+  async function worker() {
+    while (next < rows.length) {
+      const r = rows[next++];
+      if (!r.video_id) { waiting++; continue; }
+      try {
+        const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://youtu.be/${r.video_id}`)}&format=json`, { cache: "no-store" });
+        if (!res.ok) { waiting++; continue; }
+        const j: any = await res.json();
+        const vertical = (j.height ?? 0) > (j.width ?? 0);
+        const patch: Record<string, any> = { hidden: false, width: vertical ? 9 : 16, height: vertical ? 16 : 9 };
+        if (!r.title) { const t = niceTitle(j.title); if (t) patch.title = t; }
+        await supabase.from("gallery_items").update(patch).eq("id", r.id);
+        shown++;
+      } catch { waiting++; }
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  refresh();
+  return { ok: true, shown, waiting };
+}

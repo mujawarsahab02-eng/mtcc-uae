@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { LightButton, LightCard, LightField, LightSectionHeader, LightSeamDivider } from "@/components/ui/light";
 import { galleryUrl, videoThumb, type GalleryItem } from "@/lib/gallery";
-import { addGalleryPhotos, addGalleryVideo, bulkGallery, updateGalleryItem, previewPlaylist, importPlaylistVideos, setVideoShape, detectVideoShapes, addVideosFromLinks } from "./actions";
+import { addGalleryPhotos, addGalleryVideo, bulkGallery, updateGalleryItem, previewPlaylist, importPlaylistVideos, setVideoShape, detectVideoShapes, addVideosFromLinks, showPlayableVideos } from "./actions";
 
 // Resize in the browser so the website stays fast: full photo max 1600px, grid preview max 640px.
 async function toJpeg(file: File, maxSide: number, quality: number) {
@@ -233,6 +233,24 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
 
   detectAllRef.current = detectAll;
 
+  async function showPlayable() {
+    const ids = items.filter((i) => i.kind === "video" && i.hidden).map((i) => i.id);
+    if (!ids.length) { setMsg("There are no hidden videos."); return; }
+    setBusy(true);
+    let shown = 0, waiting = 0;
+    for (let k = 0; k < ids.length; k += 40) {
+      setMsg(`Checking hidden videos ${Math.min(k + 40, ids.length)} of ${ids.length}...`);
+      const res: any = await showPlayableVideos(ids.slice(k, k + 40));
+      if (res.error) { setBusy(false); setMsg(res.error); return; }
+      shown += res.shown; waiting += res.waiting;
+    }
+    const { data } = await (supabase as any).from("gallery_items").select("*").order("created_at", { ascending: false });
+    if (data) setItems(data);
+    setBusy(false);
+    setMsg(`${shown} videos now play and are shown on the Gallery. ${waiting} are still private on YouTube and stay hidden.`);
+    router.refresh();
+  }
+
   async function shape(ids: string[], s: "vertical" | "horizontal") {
     const res: any = await setVideoShape(ids, s);
     if (res.error) { setMsg(res.error); return; }
@@ -408,6 +426,7 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
             <div className="flex gap-2 flex-wrap">
               <LightButton variant="primary" onClick={handleVideo} disabled={busy || !videoUrl.trim()}>Add video</LightButton>
               <LightButton variant="subtle" onClick={detectAll} disabled={busy}>Detect vertical / horizontal for all videos</LightButton>
+              <LightButton variant="primary" onClick={showPlayable} disabled={busy}>Show videos that now play</LightButton>
             </div>
           </LightCard>
         </>
