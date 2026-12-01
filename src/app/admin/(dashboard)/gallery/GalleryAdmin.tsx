@@ -238,16 +238,18 @@ export default function GalleryAdmin({ initialItems, canManage }: { initialItems
     if (!ids.length) { setMsg("There are no hidden videos."); return; }
     setBusy(true);
     let shown = 0, waiting = 0;
+    const codes: Record<string, number> = {};
     for (let k = 0; k < ids.length; k += 40) {
       setMsg(`Checking hidden videos ${Math.min(k + 40, ids.length)} of ${ids.length}...`);
       const res: any = await showPlayableVideos(ids.slice(k, k + 40));
       if (res.error) { setBusy(false); setMsg(res.error); return; }
       shown += res.shown; waiting += res.waiting;
+      for (const c of Object.keys(res.codes ?? {})) codes[c] = (codes[c] ?? 0) + res.codes[c];
     }
     const { data } = await (supabase as any).from("gallery_items").select("*").order("created_at", { ascending: false });
     if (data) setItems(data);
     setBusy(false);
-    setMsg(`${shown} videos now play and are shown on the Gallery. ${waiting} are still private on YouTube and stay hidden.`);
+    setMsg(`${shown} videos now play and are shown on the Gallery. ${waiting} could not be opened and stay hidden.${waiting ? ` YouTube answers: ${Object.keys(codes).map((c) => `${c} x${codes[c]}`).join(", ")}` : ""}`);
     router.refresh();
   }
 

@@ -255,6 +255,7 @@ export async function showPlayableVideos(ids: string[]): Promise<any> {
   const rows: { id: string; video_id: string | null; title: string | null }[] = data ?? [];
   let shown = 0;
   let waiting = 0;
+  const codes: Record<string, number> = {};
   let next = 0;
   async function worker() {
     while (next < rows.length) {
@@ -262,17 +263,17 @@ export async function showPlayableVideos(ids: string[]): Promise<any> {
       if (!r.video_id) { waiting++; continue; }
       try {
         const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://youtu.be/${r.video_id}`)}&format=json`, { cache: "no-store" });
-        if (!res.ok) { waiting++; continue; }
+        if (!res.ok) { waiting++; codes[String(res.status)] = (codes[String(res.status)] ?? 0) + 1; continue; }
         const j: any = await res.json();
         const vertical = (j.height ?? 0) > (j.width ?? 0);
         const patch: Record<string, any> = { hidden: false, width: vertical ? 9 : 16, height: vertical ? 16 : 9 };
         if (!r.title) { const t = niceTitle(j.title); if (t) patch.title = t; }
         await supabase.from("gallery_items").update(patch).eq("id", r.id);
         shown++;
-      } catch { waiting++; }
+      } catch { waiting++; codes.error = (codes.error ?? 0) + 1; }
     }
   }
   await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
   refresh();
-  return { ok: true, shown, waiting };
+  return { ok: true, shown, waiting, codes };
 }
